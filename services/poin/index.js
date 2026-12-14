@@ -38,7 +38,7 @@ app.post('/wallets/:wargaId/redeem', asyncRoute(async (req, res) => {
   const w = wallet(req.params.wargaId);
   if (w.saldo < jumlah) throw httpError(409, 'Saldo poin tidak cukup');
   w.saldo -= jumlah;
-  const tx = { id: newId('PN'), tipe: 'debit', poin: jumlah, ket: OPSI[metode], ref: ref || null, waktu: new Date().toISOString() };
+  const tx = { id: newId('PN'), tipe: 'debit', poin: jumlah, ket: ref && metode !== 'iuran' ? `${OPSI[metode]} · ${String(ref).slice(0, 80)}` : OPSI[metode], ref: ref || null, waktu: new Date().toISOString() };
   w.riwayat.unshift(tx);
   db.save();
   await publish('points.redeemed', { wargaId: w.wargaId, poin: jumlah, metode, saldo: w.saldo, txId: tx.id }, SVC);

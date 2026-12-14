@@ -34,6 +34,7 @@ async function loadBeranda() {
     api(`iuran/bills?wargaId=${state.wargaId}`),
   ]);
   $('#saldo').textContent = num(w.saldo);
+  tk.saldo = w.saldo;
   $('#totalPoin').textContent = num(w.totalDiperoleh);
   $('#riwayat').innerHTML = w.riwayat.slice(0, 8).map((r) => `
     <li class="py-2 flex justify-between gap-2"><span>${esc(r.ket)}<br><span class="text-xs text-slate-400">${waktu(r.waktu)}</span></span>
@@ -47,17 +48,192 @@ async function loadBeranda() {
   $('#infoIuran').textContent = belum.length ? `${belum.length} tagihan belum dibayar` : 'Semua lunas ✓';
 }
 
-document.querySelectorAll('[data-tukar]').forEach((b) => b.addEventListener('click', async () => {
-  const metode = b.dataset.tukar;
-  const input = prompt(`Jumlah poin yang ditukar ke ${metode} (min. 1.000):`, '1000');
-  if (!input) return;
+// ---------- Tukar poin (pulsa / sembako / tunai) ----------
+const TUKAR = {
+  pulsa: {
+    judul: 'Tukar ke Pulsa', sub: 'Pulsa & paket data semua operator', ikon: '📶', aksen: '#4f46e5',
+    grad: 'linear-gradient(135deg,#0ea5e9,#4f46e5)', opsiLabel: 'Pilih nominal',
+    opsi: [
+      { nama: 'Pulsa 5.000', ket: 'Reguler', poin: 5000 }, { nama: 'Pulsa 10.000', ket: 'Reguler', poin: 10000 },
+      { nama: 'Pulsa 20.000', ket: 'Reguler', poin: 20000 }, { nama: 'Pulsa 50.000', ket: 'Reguler', poin: 50000 },
+      { nama: 'Data 1 GB', ket: '7 hari', poin: 8000 }, { nama: 'Data 3 GB', ket: '30 hari', poin: 20000 },
+    ],
+  },
+  sembako: {
+    judul: 'Tukar ke Sembako', sub: 'Ambil di bank sampah pilihan Anda', ikon: '🍚', aksen: '#ea580c',
+    grad: 'linear-gradient(135deg,#fbbf24,#ea580c)', opsiLabel: 'Pilih paket sembako',
+    opsi: [
+      { nama: '🍜 Mi instan', ket: '5 bungkus', poin: 15000 }, { nama: '🧂 Gula pasir', ket: '1 kg', poin: 17000 },
+      { nama: '🛢️ Minyak goreng', ket: '1 liter', poin: 18000 }, { nama: '🥚 Telur ayam', ket: '10 butir', poin: 22000 },
+      { nama: '🌾 Beras', ket: '2 kg', poin: 28000 }, { nama: '🧺 Paket hemat', ket: 'beras 5 kg + minyak 1 L', poin: 80000 },
+    ],
+  },
+  tunai: {
+    judul: 'Cairkan Tunai', sub: 'Kirim ke e-wallet atau ambil di bank sampah', ikon: '💵', aksen: '#15803d',
+    grad: 'linear-gradient(135deg,#10b981,#15803d)', opsiLabel: 'Pilih jumlah',
+    opsi: [
+      { nama: 'Rp5.000', poin: 5000 }, { nama: 'Rp10.000', poin: 10000 },
+      { nama: 'Rp25.000', poin: 25000 }, { nama: 'Rp50.000', poin: 50000 },
+    ],
+  },
+};
+const OPERATOR = [
+  [/^08(11|12|13|21|22|23|51|52|53)/, 'Telkomsel'], [/^08(14|15|16|55|56|57|58)/, 'Indosat'],
+  [/^08(17|18|19|59|77|78)/, 'XL'], [/^083[1-8]/, 'Axis'], [/^089[5-9]/, 'Tri'], [/^088[1-9]/, 'Smartfren'],
+];
+const operatorDari = (hp) => (OPERATOR.find(([re]) => re.test(hp)) || [])[1];
+const tk = { metode: null, pilih: null, saldo: 0, tunaiVia: 'ewallet', ewallet: 'DANA' };
+const sheet = $('#tukarSheet');
+
+function fieldsTukar(m) {
+  const bankOpt = state.bank.map((b) => `<option value="${esc(b.nama)}" ${b.kecamatan === me()?.kecamatan ? 'selected' : ''}>${esc(b.nama)}</option>`).join('');
+  const hpField = (label) => `
+    <label class="block text-sm font-semibold" for="tkHp">${label}</label>
+    <div class="relative mt-1">
+      <input id="tkHp" inputmode="numeric" autocomplete="tel" maxlength="13" placeholder="08xxxxxxxxxx" class="w-full border-2 rounded-2xl p-3 pr-28 text-lg tracking-wide focus:border-[var(--aksen)] outline-none" />
+      <span id="tkOp" class="absolute right-3 top-1/2 -translate-y-1/2 chip bg-slate-100 text-slate-500">Operator</span>
+    </div>`;
+  const bankField = `<label class="block text-sm font-semibold" for="tkBank">Ambil di</label>
+    <select id="tkBank" class="w-full border-2 rounded-2xl p-3 mt-1 bg-white">${bankOpt}</select>`;
+  if (m === 'pulsa') return hpField('Nomor HP tujuan');
+  if (m === 'sembako') return bankField;
+  return `
+    <div class="seg" role="group" aria-label="Cara pencairan">
+      <button type="button" data-via="ewallet" aria-pressed="${tk.tunaiVia === 'ewallet'}">📱 E-wallet</button>
+      <button type="button" data-via="ambil" aria-pressed="${tk.tunaiVia === 'ambil'}">🏪 Ambil di bank sampah</button>
+    </div>
+    <div class="mt-3 ${tk.tunaiVia === 'ewallet' ? '' : 'hidden'}" id="viaEwallet">
+      <div class="flex gap-2 mb-3">${['DANA', 'OVO', 'GoPay', 'ShopeePay'].map((e) => `<button type="button" data-ew="${e}" class="chip py-1.5 px-3 border-2 ${tk.ewallet === e ? 'border-[var(--aksen)] bg-green-50 text-green-800' : 'border-slate-200 text-slate-600'}">${e}</button>`).join('')}</div>
+      ${hpField('Nomor akun e-wallet')}
+    </div>
+    <div class="mt-3 ${tk.tunaiVia === 'ambil' ? '' : 'hidden'}" id="viaAmbil">${bankField}</div>`;
+}
+
+function renderOpsi() {
+  const c = TUKAR[tk.metode];
+  const opsi = [...c.opsi];
+  if (tk.metode === 'tunai' && tk.saldo >= 1000) opsi.push({ nama: 'Semua saldo', ket: `Rp${num(Math.floor(tk.saldo / 1000) * 1000)}`, poin: Math.floor(tk.saldo / 1000) * 1000 });
+  $('#tukarOpsi').innerHTML = opsi.map((o, i) => {
+    const kurang = o.poin > tk.saldo;
+    return `<button type="button" role="radio" class="opsi" data-i="${i}" aria-checked="${tk.pilih?.nama === o.nama && tk.pilih?.poin === o.poin}" ${kurang ? 'disabled' : ''}>
+      <b class="block text-sm">${esc(o.nama)}</b>${o.ket ? `<span class="block text-xs text-slate-500">${esc(o.ket)}</span>` : ''}
+      <span class="harga">${kurang ? `kurang ${num(o.poin - tk.saldo)} poin` : `${num(o.poin)} poin`}</span></button>`;
+  }).join('');
+  $('#tukarOpsi').querySelectorAll('.opsi').forEach((b) => b.addEventListener('click', () => { tk.pilih = opsi[b.dataset.i]; renderOpsi(); validasiTukar(); }));
+}
+
+function validasiTukar() {
+  const p = tk.pilih?.poin || 0;
+  $('#rPoin').textContent = p ? `${num(p)} poin` : '–';
+  $('#rSisa').textContent = p ? `${num(tk.saldo - p)} poin` : '–';
+  $('#rBar').style.width = tk.saldo ? `${Math.min(100, (p / tk.saldo) * 100)}%` : '0';
+  const hp = $('#tkHp');
+  const perluHp = tk.metode === 'pulsa' || (tk.metode === 'tunai' && tk.tunaiVia === 'ewallet');
+  if (hp) {
+    const op = operatorDari(hp.value);
+    $('#tkOp').textContent = tk.metode === 'pulsa' ? (op || 'Operator') : tk.ewallet;
+    $('#tkOp').className = `absolute right-3 top-1/2 -translate-y-1/2 chip ${op || tk.metode === 'tunai' ? 'bg-green-100 text-green-800' : 'bg-slate-100 text-slate-500'}`;
+  }
+  const hpOk = !perluHp || /^08\d{8,11}$/.test(hp?.value || '');
+  $('#tukarBtn').disabled = !(p && hpOk);
+  $('#tukarBtn').textContent = p ? `Tukar ${num(p)} poin` : 'Pilih dulu';
+}
+
+function bindFields() {
+  const hp = $('#tkHp');
+  if (hp) hp.addEventListener('input', () => { hp.value = hp.value.replace(/\D/g, ''); validasiTukar(); });
+  $('#tukarFields').querySelectorAll('[data-via]').forEach((b) => b.addEventListener('click', () => { tk.tunaiVia = b.dataset.via; renderFields(); }));
+  $('#tukarFields').querySelectorAll('[data-ew]').forEach((b) => b.addEventListener('click', () => { tk.ewallet = b.dataset.ew; renderFields(); }));
+}
+function renderFields() {
+  const hpLama = $('#tkHp')?.value || '';
+  $('#tukarFields').innerHTML = fieldsTukar(tk.metode);
+  if ($('#tkHp')) $('#tkHp').value = hpLama;
+  bindFields();
+  validasiTukar();
+}
+
+let fokusSebelum = null;
+function bukaTukar(metode) {
+  const c = TUKAR[metode];
+  Object.assign(tk, { metode, pilih: null });
+  fokusSebelum = document.activeElement;
+  sheet.style.setProperty('--aksen', c.aksen);
+  $('#tukarHead').style.background = c.grad;
+  $('#tukarBtn').style.background = c.grad;
+  $('#tukarIkon').textContent = c.ikon;
+  $('#tukarJudul').textContent = c.judul;
+  $('#tukarSub').textContent = c.sub;
+  $('#opsiLabel').textContent = c.opsiLabel;
+  $('#tukarSaldo').textContent = num(tk.saldo);
+  $('#tukarForm').classList.remove('hidden');
+  $('#tukarSukses').classList.add('hidden');
+  $('#tukarFields').innerHTML = '';
+  renderFields();
+  renderOpsi();
+  sheet.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  ($('#tkHp') || $('#tukarOpsi button:not(:disabled)') || $('[data-tutup]', sheet))?.focus();
+  speak(`${c.judul}. Saldo Anda ${tk.saldo} poin.`);
+}
+function tutupTukar() {
+  sheet.classList.add('hidden');
+  document.body.style.overflow = '';
+  fokusSebelum?.focus();
+}
+sheet.querySelectorAll('[data-tutup]').forEach((b) => b.addEventListener('click', tutupTukar));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheet.classList.contains('hidden')) tutupTukar(); });
+document.querySelectorAll('[data-tukar]').forEach((b) => b.addEventListener('click', () => bukaTukar(b.dataset.tukar)));
+
+const kodeAcak = (n) => Array.from({ length: n }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
+
+$('#tukarForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const { metode, pilih } = tk;
+  const hp = $('#tkHp')?.value;
+  const bank = $('#tkBank')?.value;
+  let ref, msg, kodeLabel = '', kode = '';
+  if (metode === 'pulsa') {
+    ref = `${pilih.nama} ke ${hp}`;
+    msg = `${pilih.nama} dikirim ke ${hp} (${operatorDari(hp) || 'operator'}).`;
+    kodeLabel = 'Nomor seri (SN)'; kode = String(Date.now()).slice(-12).replace(/(\d{4})(?=\d)/g, '$1 ');
+  } else if (metode === 'sembako') {
+    ref = `${pilih.nama.replace(/^\S+\s/, '')} ${pilih.ket} · ${bank}`;
+    msg = `Tunjukkan kode ini ke petugas ${bank}.`;
+    kodeLabel = 'Kode voucher sembako'; kode = `SBK-${kodeAcak(6)}`;
+  } else if (tk.tunaiVia === 'ewallet') {
+    ref = `Rp${num(pilih.poin)} ke ${tk.ewallet} ${hp}`;
+    msg = `Rp${num(pilih.poin)} dikirim ke ${tk.ewallet} ${hp}.`;
+  } else {
+    ref = `Rp${num(pilih.poin)} ambil di ${bank}`;
+    msg = `Ambil uang tunai di ${bank} dengan kode ini.`;
+    kodeLabel = 'Kode pencairan'; kode = `TNI-${kodeAcak(6)}`;
+  }
+  $('#tukarBtn').disabled = true;
+  $('#tukarBtn').textContent = 'Memproses…';
   try {
-    const r = await api(`poin/wallets/${state.wargaId}/redeem`, { body: { poin: Number(input), metode } });
-    toast(`Berhasil menukar ${num(r.poin)} poin. Sisa ${num(r.saldo)} poin.`, 'ok');
-    speak(`Berhasil menukar ${r.poin} poin.`);
+    const r = await api(`poin/wallets/${state.wargaId}/redeem`, { body: { poin: pilih.poin, metode, ref } });
+    tk.saldo = r.saldo;
+    $('#sMsg').textContent = msg;
+    $('#sId').textContent = r.id;
+    $('#sHadiah').textContent = metode === 'tunai' ? `Tunai Rp${num(r.poin)}` : `${pilih.nama.replace(/^\p{Extended_Pictographic}\s/u, '')}${pilih.ket ? ` (${pilih.ket})` : ''}`;
+    $('#sPoin').textContent = `−${num(r.poin)}`;
+    $('#sSisa').textContent = `${num(r.saldo)} poin`;
+    $('#sKodeWrap').classList.toggle('hidden', !kode);
+    $('#sKodeLabel').textContent = kodeLabel;
+    $('#sKode').textContent = kode;
+    $('#tukarSaldo').textContent = num(r.saldo);
+    $('#tukarForm').classList.add('hidden');
+    $('#tukarSukses').classList.remove('hidden');
+    $('#tukarSukses button').focus();
+    navigator.vibrate?.([40, 60, 40]);
+    speak(`Penukaran berhasil. ${msg}`);
     loadBeranda();
-  } catch (e) { toast(e.message, 'error'); }
-}));
+  } catch (err) {
+    toast(err.message, 'error');
+    validasiTukar();
+  }
+});
 
 // ---------- Scan AI (kamera langsung + galeri) ----------
 let fotoData = null;
