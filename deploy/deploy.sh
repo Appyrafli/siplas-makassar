@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Deploy SIPLAS Makassar ke Google Cloud Run + Pub/Sub. Jalankan dari Cloud Shell di root repo.
+# Pemakaian: PROJECT_ID=proyek-anda REGION=asia-southeast2 GEMINI_API_KEY=xxx bash deploy/deploy.sh
+set -euo pipefail
+
+PROJECT_ID="${PROJECT_ID:?isi PROJECT_ID}"
+REGION="${REGION:-asia-southeast2}"   # Jakarta
+REPO="siplas"
+IMAGE="$REGION-docker.pkg.dev/$PROJECT_ID/$REPO/siplas:latest"
+
+gcloud config set project "$PROJECT_ID"
+gcloud services enable run.googleapis.com pubsub.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com
+gcloud artifacts repositories describe "$REPO" --location "$REGION" >/dev/null 2>&1 || \
+  gcloud artifacts repositories create "$REPO" --repository-format docker --location "$REGION"
+
+gcloud builds submit --tag "$IMAGE" .
+
+COMMON="--image $IMAGE --region $REGION --allow-unauthenticated --max-instances 3 --memory 512Mi"
+BASE_ENV="EVENT_BUS=pubsub,GOOGLE_CLOUD_PROJECT=$PROJECT_ID"
+
+# Catatan MVP: data JSON di /tmp hanya bertahan per instance; set --min-instances 1 agar stabil saat demo.
+for svc in setoran poin iuran ai analitik notifikasi; do
+  EXTRA=""
+  [ "$svc" = "ai" ] && EXTRA=",GEMINI_API_KEY=${GEMINI_API_KEY:-}"
+  gcloud run deploy "siplas-$svc" $COMMON --min-instances 1 --set-env-vars "SERVICE=$svc,$BASE_ENV$EXTRA"
+done
+
+url() { gcloud run services describe "siplas-$1" --region "$REGION" --format 'value(status.url)'; }
+IURAN_POIN="POIN_URL=$(url poin)"
+gcloud run services update siplas-iuran --region "$REGION" --update-env-vars "$IURAN_POIN"
+
+GW_ENV="SERVICE=gateway,$BASE_ENV"
+for svc in setoran poin iuran ai analitik notifikasi; do
+  GW_ENV="$GW_ENV,$(echo "$svc" | tr a-z A-Z)_URL=$(url "$svc")"
+done
+gcloud run deploy siplas-gateway $COMMON --set-env-vars "$GW_ENV"
+
+# Topic & push subscription (sesuai lib/config.js SUBSCRIPTIONS) + dead-letter topic
+gcloud pubsub topics describe siplas-dlq >/dev/null 2>&1 || gcloud pubsub topics create siplas-dlq
+declare -A SUBS=(
+  [pickup-requested]="notifikasi analitik"
+  [waste-classified]="analitik"
+  [waste-deposited]="poin analitik notifikasi"
+  [points-credited]="notifikasi analitik"
+  [points-redeemed]="notifikasi analitik"
+  [dues-paid]="notifikasi analitik"
+)
+for topic in "${!SUBS[@]}"; do
+  gcloud pubsub topics describe "$topic" >/dev/null 2>&1 || gcloud pubsub topics create "$topic"
+  for svc in ${SUBS[$topic]}; do
+    sub="$topic-$svc"
+    gcloud pubsub subscriptions describe "$sub" >/dev/null 2>&1 || gcloud pubsub subscriptions create "$sub" \
+      --topic "$topic" --push-endpoint "$(url "$svc")/events" \
+      --dead-letter-topic siplas-dlq --max-delivery-attempts 10 --min-retry-delay 2s --max-retry-delay 30s
+  done
+done
+
+echo "Selesai. Buka: $(url gateway)"

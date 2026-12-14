@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SIPLAS – Operator Bank Sampah</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body class="bg-slate-100 text-slate-800">
+  <a href="#utama" class="skip-link">Lewati ke konten</a>
+  <header class="bg-amber-600 text-white">
+    <div class="max-w-6xl mx-auto px-5 py-3 flex items-center gap-3 flex-wrap">
+      <a href="/" class="text-2xl" aria-label="Beranda SIPLAS">⚖️</a>
+      <div class="flex-1"><p class="font-extrabold text-lg">Operator Bank Sampah</p><p class="text-xs text-amber-100">SIPLAS Makassar</p></div>
+      <label for="bs" class="sr-only">Bank sampah</label>
+      <select id="bs" class="text-slate-800 rounded-lg px-3 py-2 text-sm"></select>
+      <label for="petugas" class="sr-only">Nama petugas</label>
+      <input id="petugas" class="text-slate-800 rounded-lg px-3 py-2 text-sm w-36" value="Petugas Demo" />
+      <div class="flex gap-1 text-sm" role="group" aria-label="Aksesibilitas">
+        <button data-a11y="smaller" class="px-2 py-1 rounded bg-white/20" aria-label="Perkecil teks">A−</button>
+        <button data-a11y="bigger" class="px-2 py-1 rounded bg-white/20" aria-label="Perbesar teks">A+</button>
+        <button data-a11y="contrast" data-a11y-state="contrast" class="px-2 py-1 rounded bg-white/20">Kontras</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="utama" class="max-w-6xl mx-auto px-5 py-6 grid lg:grid-cols-5 gap-6">
+    <section class="lg:col-span-2 bg-white rounded-2xl shadow p-4" aria-labelledby="h-antrian">
+      <div class="flex items-center justify-between"><h2 id="h-antrian" class="font-bold text-lg">Antrian penjemputan</h2><span id="jmlAntrian" class="chip bg-amber-100 text-amber-800"></span></div>
+      <ul id="antrian" class="mt-3 space-y-2" aria-live="polite"></ul>
+    </section>
+
+    <section class="lg:col-span-3 bg-white rounded-2xl shadow p-4" aria-labelledby="h-timbang">
+      <h2 id="h-timbang" class="font-bold text-lg">Penimbangan setoran</h2>
+      <p class="text-sm text-slate-500">Berat hasil timbangan petugas menjadi dasar poin (anti-kecurangan). Setelah disimpan, event <code>waste.deposited</code> diterbitkan dan poin warga terkredit otomatis.</p>
+      <form id="formTimbang" class="mt-3 space-y-3">
+        <div class="grid sm:grid-cols-2 gap-3">
+          <div><label for="warga" class="text-sm font-semibold">Warga</label><select id="warga" class="w-full border rounded-lg p-2.5 mt-1"></select></div>
+          <div><label for="pickup" class="text-sm font-semibold">Dari permintaan jemput</label><select id="pickup" class="w-full border rounded-lg p-2.5 mt-1"><option value="">— Setor langsung —</option></select></div>
+        </div>
+        <table class="w-full text-sm"><caption class="sr-only">Item timbangan</caption>
+          <thead><tr class="text-left text-slate-500"><th scope="col">Jenis plastik</th><th scope="col" class="w-28">Berat (kg)</th><th scope="col" class="text-right">Nilai</th><th class="w-8"><span class="sr-only">Hapus</span></th></tr></thead>
+          <tbody id="items"></tbody>
+        </table>
+        <button type="button" id="tambah" class="text-sm text-amber-700 font-semibold">+ Tambah jenis</button>
+        <div class="flex items-center justify-between bg-amber-50 rounded-xl p-3">
+          <span>Total <b id="totKg">0</b> kg</span><span class="text-lg font-extrabold text-amber-800" id="totNilai">Rp0</span>
+        </div>
+        <button class="w-full bg-amber-600 text-white rounded-xl py-3 font-bold">Simpan timbangan &amp; kredit poin</button>
+      </form>
+    </section>
+
+    <section class="lg:col-span-5 bg-white rounded-2xl shadow p-4" aria-labelledby="h-riwayat">
+      <h2 id="h-riwayat" class="font-bold text-lg">Setoran terbaru di bank sampah ini</h2>
+      <div class="overflow-x-auto"><table class="w-full text-sm mt-2"><caption class="sr-only">Riwayat setoran</caption>
+        <thead><tr class="text-left text-slate-500"><th scope="col">Waktu</th><th scope="col">ID</th><th scope="col">Warga</th><th scope="col">Rincian</th><th scope="col" class="text-right">Berat</th><th scope="col" class="text-right">Poin</th></tr></thead>
+        <tbody id="riwayat"></tbody></table></div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { api, rp, num, waktu, esc, $, toast, bindA11yControls } from '/js/common.js';
+    bindA11yControls();
+    let HARGA = {}, WARGA = [], pickups = [];
+
+    function row(jenis = 'PET', kg = '') {
+      const tr = document.createElement('tr');
+      tr.className = 'border-t';
+      tr.innerHTML = `<td class="py-1.5"><label class="sr-only">Jenis</label><select class="jenis border rounded-lg p-2 w-full">${Object.entries(HARGA).map(([k, v]) => `<option value="${k}" ${k === jenis ? 'selected' : ''}>${esc(v.nama)} – ${rp(v.harga)}/kg</option>`).join('')}</select></td>
+        <td><label class="sr-only">Berat kg</label><input class="kg border rounded-lg p-2 w-24" type="number" step="0.01" min="0" max="500" value="${kg}" required /></td>
+        <td class="nilai text-right">Rp0</td><td><button type="button" class="hapus text-red-600 px-2" aria-label="Hapus baris">✕</button></td>`;
+      tr.querySelector('.hapus').onclick = () => { tr.remove(); hitung(); };
+      tr.querySelectorAll('select,input').forEach((el) => el.addEventListener('input', hitung));
+      $('#items').appendChild(tr);
+      hitung();
+    }
+    function items() {
+      return [...$('#items').children].map((tr) => ({ jenis: tr.querySelector('.jenis').value, kg: Number(tr.querySelector('.kg').value) || 0, tr }));
+    }
+    function hitung() {
+      let kg = 0, nilai = 0;
+      for (const i of items()) { const n = Math.round(i.kg * HARGA[i.jenis].harga); i.tr.querySelector('.nilai').textContent = rp(n); kg += i.kg; nilai += n; }
+      $('#totKg').textContent = num(kg, 2);
+      $('#totNilai').textContent = rp(nilai);
+    }
+    $('#tambah').onclick = () => row(Object.keys(HARGA).find((k) => !items().some((i) => i.jenis === k)) || 'PET');
+
+    async function load() {
+      const bs = $('#bs').value;
+      const [all, deps] = await Promise.all([api(`setoran/pickups?bankSampahId=${bs}`), api(`setoran/deposits?bankSampahId=${bs}`)]);
+      pickups = all.filter((p) => p.status !== 'selesai');
+      $('#jmlAntrian').textContent = `${pickups.length} aktif`;
+      $('#antrian').innerHTML = pickups.map((p) => `
+        <li class="border rounded-xl p-3 ${p.status === 'dijemput' ? 'border-sky-400 bg-sky-50' : ''}">
+          <div class="flex justify-between gap-2"><b>${esc(p.wargaNama)}</b><span class="text-xs text-slate-500">${waktu(p.dibuat)}</span></div>
+          <p class="text-sm">${esc(p.alamat)} · ${esc(p.kecamatan)}</p>
+          <p class="text-sm text-slate-600">±${p.estimasiKg} kg · ${p.jenis.map(esc).join(', ') || '-'} ${p.catatan ? `· “${esc(p.catatan)}”` : ''}</p>
+          <div class="flex gap-2 mt-2">
+            ${p.status === 'diajukan' ? `<button data-terima="${p.id}" class="flex-1 bg-sky-600 text-white rounded-lg py-1.5 text-sm font-semibold">Terima &amp; jemput</button>` : '<span class="chip bg-sky-100 text-sky-800">Sedang dijemput</span>'}
+            <button data-timbang="${p.id}" class="flex-1 bg-amber-600 text-white rounded-lg py-1.5 text-sm font-semibold">Timbang</button>
+          </div>
+        </li>`).join('') || '<li class="text-slate-400 text-sm">Tidak ada permintaan aktif.</li>';
+      $('#antrian').querySelectorAll('[data-terima]').forEach((b) => b.onclick = async () => {
+        try { await api(`setoran/pickups/${b.dataset.terima}/accept`, { method: 'POST' }); toast('Permintaan diterima, menuju lokasi warga', 'ok'); load(); } catch (e) { toast(e.message, 'error'); }
+      });
+      $('#antrian').querySelectorAll('[data-timbang]').forEach((b) => b.onclick = () => pilihPickup(b.dataset.timbang));
+      const sel = $('#pickup').value;
+      $('#pickup').innerHTML = '<option value="">— Setor langsung —</option>' + pickups.map((p) => `<option value="${p.id}">${p.id} · ${esc(p.wargaNama)}</option>`).join('');
+      if (pickups.some((p) => p.id === sel)) $('#pickup').value = sel;
+      $('#riwayat').innerHTML = deps.slice(0, 15).map((d) => `<tr class="border-t"><td class="py-1.5 whitespace-nowrap">${waktu(d.waktu)}</td><td class="font-mono text-xs">${d.id}</td><td>${esc(d.wargaNama)}</td>
+        <td>${d.items.map((i) => `${i.jenis} ${num(i.kg, 2)} kg`).join(', ')}</td><td class="text-right">${num(d.totalKg, 2)} kg</td><td class="text-right font-semibold text-green-700">+${num(d.poin)}</td></tr>`).join('')
+        || '<tr><td colspan="6" class="text-slate-400 py-2">Belum ada setoran.</td></tr>';
+    }
+
+    function pilihPickup(id) {
+      const p = pickups.find((x) => x.id === id);
+      $('#pickup').value = id;
+      if (p) {
+        $('#warga').value = p.wargaId;
+        $('#items').innerHTML = '';
+        const jenis = p.jenis.length ? p.jenis : ['PET'];
+        jenis.forEach((j, i) => row(j, i === 0 ? p.estimasiKg : ''));
+      }
+      $('#items .kg')?.focus();
+    }
+    $('#pickup').onchange = () => $('#pickup').value && pilihPickup($('#pickup').value);
+
+    $('#formTimbang').onsubmit = async (e) => {
+      e.preventDefault();
+      const data = items().filter((i) => i.kg > 0).map(({ jenis, kg }) => ({ jenis, kg }));
+      try {
+        const d = await api('setoran/deposits', { body: { pickupId: $('#pickup').value || undefined, wargaId: $('#warga').value, bankSampahId: $('#bs').value, items: data, petugas: $('#petugas').value } });
+        toast(`Tersimpan ${d.id}: ${num(d.totalKg, 2)} kg → +${num(d.poin)} poin untuk ${d.wargaNama}`, 'ok');
+        $('#items').innerHTML = ''; row();
+        load();
+      } catch (err) { toast(err.message, 'error'); }
+    };
+
+    (async () => {
+      const [bank, harga, warga] = await Promise.all([api('setoran/bank-sampah'), api('setoran/harga'), api('setoran/warga')]);
+      HARGA = harga; WARGA = warga;
+      $('#bs').innerHTML = bank.map((b) => `<option value="${b.id}">${esc(b.nama)}</option>`).join('');
+      $('#bs').value = localStorage.getItem('siplas-bs') || 'BS01';
+      $('#bs').onchange = () => { localStorage.setItem('siplas-bs', $('#bs').value); load(); };
+      $('#warga').innerHTML = warga.map((w) => `<option value="${w.id}">${esc(w.nama)} (${esc(w.kecamatan)})</option>`).join('');
+      row();
+      load();
+      setInterval(load, 4000);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#2e7d32" />
+  <title>SIPLAS – Aplikasi Warga</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body class="bg-slate-200">
+  <a href="#konten" class="skip-link">Lewati ke konten</a>
+  <div class="max-w-md mx-auto min-h-screen bg-slate-50 shadow-xl flex flex-col relative">
+    <!-- Header -->
+    <header class="bg-gradient-to-br from-green-800 to-emerald-600 text-white px-4 pt-4 pb-5 rounded-b-3xl">
+      <div class="flex items-center gap-2">
+        <a href="/" class="text-xl" aria-label="Kembali ke beranda SIPLAS">♻️</a>
+        <div class="flex-1">
+          <p class="text-xs text-green-100">SIPLAS · Mini-app Lontara+</p>
+          <label for="pilihWarga" class="sr-only">Pilih akun warga demo</label>
+          <select id="pilihWarga" class="bg-transparent font-bold text-lg -ml-1 focus:bg-green-900 rounded"></select>
+        </div>
+        <button id="btnNotif" class="relative w-10 h-10 rounded-full bg-white/15" aria-label="Notifikasi">
+          🔔<span id="badge" class="hidden absolute -top-1 -right-1 bg-red-500 text-white text-[10px] rounded-full min-w-5 h-5 px-1 grid place-items-center"></span>
+        </button>
+      </div>
+      <div class="flex gap-1.5 mt-3 text-xs" role="group" aria-label="Aksesibilitas">
+        <button data-a11y="smaller" class="px-2.5 py-1 rounded-full bg-white/15" aria-label="Perkecil teks">A−</button>
+        <button data-a11y="bigger" class="px-2.5 py-1 rounded-full bg-white/15" aria-label="Perbesar teks">A+</button>
+        <button data-a11y="contrast" data-a11y-state="contrast" class="px-2.5 py-1 rounded-full bg-white/15">◐ Kontras</button>
+        <button data-a11y="voice" data-a11y-state="voice" class="px-2.5 py-1 rounded-full bg-white/15">🔊 Bacakan</button>
+      </div>
+    </header>
+
+    <main id="konten" class="flex-1 px-4 py-4 pb-28" tabindex="-1">
+      <!-- BERANDA -->
+      <section data-view="beranda" class="view space-y-4" aria-label="Beranda">
+        <div class="bg-white rounded-2xl shadow p-4">
+          <p class="text-sm text-slate-500">Saldo poin</p>
+          <p class="text-3xl font-extrabold text-green-700"><span id="saldo">0</span> <span class="text-base font-semibold">poin</span></p>
+          <p class="text-xs text-slate-500">1 poin = Rp1 · total diperoleh <span id="totalPoin">0</span></p>
+          <div class="grid grid-cols-3 gap-2 mt-3 text-sm">
+            <button data-tukar="pulsa" class="bg-green-50 text-green-800 rounded-xl py-2 font-semibold">📶 Pulsa</button>
+            <button data-tukar="sembako" class="bg-green-50 text-green-800 rounded-xl py-2 font-semibold">🍚 Sembako</button>
+            <button data-tukar="tunai" class="bg-green-50 text-green-800 rounded-xl py-2 font-semibold">💵 Tunai</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <button data-go="scan" class="bg-white rounded-2xl shadow p-4 text-left"><span class="text-2xl" aria-hidden="true">📷</span><p class="font-bold mt-1">Scan Plastik</p><p class="text-xs text-slate-500">Kenali jenis dengan AI</p></button>
+          <button data-go="jemput" class="bg-white rounded-2xl shadow p-4 text-left"><span class="text-2xl" aria-hidden="true">🛺</span><p class="font-bold mt-1">Ajukan Jemput</p><p class="text-xs text-slate-500">Petugas datang ke rumah</p></button>
+          <button data-go="iuran" class="bg-white rounded-2xl shadow p-4 text-left"><span class="text-2xl" aria-hidden="true">🧾</span><p class="font-bold mt-1">Iuran Sampah</p><p class="text-xs text-slate-500" id="infoIuran">Cek tagihan</p></button>
+          <button data-go="tanya" class="bg-white rounded-2xl shadow p-4 text-left"><span class="text-2xl" aria-hidden="true">💬</span><p class="font-bold mt-1">Tanya Daeng Pilah</p><p class="text-xs text-slate-500">Edukasi pemilahan</p></button>
+        </div>
+        <div class="bg-white rounded-2xl shadow p-4">
+          <h2 class="font-bold mb-2">Status penjemputan</h2>
+          <ul id="listJemput" class="space-y-2 text-sm"></ul>
+        </div>
+        <div class="bg-white rounded-2xl shadow p-4">
+          <h2 class="font-bold mb-2">Riwayat poin</h2>
+          <ul id="riwayat" class="divide-y text-sm"></ul>
+        </div>
+      </section>
+
+      <!-- SCAN -->
+      <section data-view="scan" class="view space-y-4" hidden aria-label="Scan plastik">
+        <div class="bg-white rounded-2xl shadow p-4">
+          <h2 class="font-bold text-lg">Scan jenis plastik</h2>
+          <p class="text-sm text-slate-600">Foto sampah plastik Anda. AI Gemini akan mengenali jenisnya, harga per kg, dan cara memilahnya.</p>
+          <label class="mt-3 flex flex-col items-center justify-center border-2 border-dashed border-green-400 rounded-2xl h-48 cursor-pointer bg-green-50 overflow-hidden" for="foto">
+            <img id="preview" alt="Pratinjau foto sampah" class="hidden h-full w-full object-cover" />
+            <span id="fotoHint" class="text-green-800 font-semibold">📷 Ambil / pilih foto</span>
+          </label>
+          <input id="foto" type="file" accept="image/*" capture="environment" class="sr-only" />
+          <button id="btnScan" class="mt-3 w-full bg-green-700 text-white rounded-xl py-3 font-bold disabled:opacity-50" disabled>Kenali dengan AI</button>
+        </div>
+        <div id="hasilScan" class="hidden bg-white rounded-2xl shadow p-4 pop" aria-live="polite"></div>
+      </section>
+
+      <!-- JEMPUT -->
+      <section data-view="jemput" class="view space-y-4" hidden aria-label="Ajukan penjemputan">
+        <div class="bg-white rounded-2xl shadow p-2">
+          <div id="peta" class="h-56 rounded-xl" role="region" aria-label="Peta bank sampah terdekat"></div>
+        </div>
+        <form id="formJemput" class="bg-white rounded-2xl shadow p-4 space-y-3">
+          <h2 class="font-bold text-lg">Ajukan penjemputan</h2>
+          <div>
+            <label for="bank" class="text-sm font-semibold">Bank sampah tujuan</label>
+            <select id="bank" class="w-full border rounded-xl p-3 mt-1" required></select>
+            <p id="bankInfo" class="text-xs text-slate-500 mt-1"></p>
+          </div>
+          <fieldset>
+            <legend class="text-sm font-semibold">Jenis plastik</legend>
+            <div id="jenisJemput" class="grid grid-cols-2 gap-2 mt-1 text-sm"></div>
+          </fieldset>
+          <div>
+            <label for="kg" class="text-sm font-semibold">Perkiraan berat (kg)</label>
+            <input id="kg" type="number" min="0.5" max="500" step="0.5" value="3" class="w-full border rounded-xl p-3 mt-1" required />
+          </div>
+          <div>
+            <label for="alamat" class="text-sm font-semibold">Alamat jemput</label>
+            <input id="alamat" class="w-full border rounded-xl p-3 mt-1" />
+          </div>
+          <div>
+            <label for="catatan" class="text-sm font-semibold">Catatan (opsional)</label>
+            <input id="catatan" class="w-full border rounded-xl p-3 mt-1" placeholder="Contoh: rumah pagar hijau" />
+          </div>
+          <button class="w-full bg-green-700 text-white rounded-xl py-3 font-bold">Kirim permintaan</button>
+        </form>
+      </section>
+
+      <!-- IURAN -->
+      <section data-view="iuran" class="view space-y-4" hidden aria-label="Iuran sampah">
+        <div class="bg-white rounded-2xl shadow p-4">
+          <h2 class="font-bold text-lg">Iuran sampah bulanan</h2>
+          <p class="text-sm text-slate-600">Bayar langsung ke kas daerah: transparan, ada bukti, tanpa perantara.</p>
+          <ul id="tagihan" class="mt-3 space-y-2"></ul>
+        </div>
+        <div id="bukti" class="hidden bg-white rounded-2xl shadow p-4 border-2 border-green-600 pop" aria-live="polite"></div>
+        <div class="bg-white rounded-2xl shadow p-4">
+          <h2 class="font-bold">Transparansi iuran per kecamatan</h2>
+          <table class="w-full text-sm mt-2"><caption class="sr-only">Rekap iuran per kecamatan</caption>
+            <thead><tr class="text-left text-slate-500"><th scope="col">Kecamatan</th><th scope="col">Lunas</th><th scope="col" class="text-right">Terkumpul</th></tr></thead>
+            <tbody id="transparansi"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TANYA -->
+      <section data-view="tanya" class="view space-y-3" hidden aria-label="Tanya Daeng Pilah">
+        <div class="bg-white rounded-2xl shadow p-4">
+          <h2 class="font-bold text-lg">💬 Daeng Pilah</h2>
+          <p class="text-sm text-slate-600">Asisten edukasi pemilahan plastik (Gemini). Bisa diketik atau diucapkan.</p>
+          <div class="flex flex-wrap gap-2 mt-2 text-xs">
+            <button class="sugesti chip bg-green-100 text-green-800">Styrofoam bisa disetor?</button>
+            <button class="sugesti chip bg-green-100 text-green-800">Cara menukar poin?</button>
+            <button class="sugesti chip bg-green-100 text-green-800">Botol minum harus diapakan?</button>
+          </div>
+        </div>
+        <ol id="chat" class="space-y-2" aria-live="polite"></ol>
+        <form id="formChat" class="flex gap-2 sticky bottom-24">
+          <label for="tanya" class="sr-only">Pertanyaan</label>
+          <input id="tanya" class="flex-1 border rounded-xl p-3 shadow" placeholder="Tulis pertanyaan…" autocomplete="off" />
+          <button type="button" id="btnMic" class="w-12 rounded-xl bg-white shadow" aria-label="Bicara">🎤</button>
+          <button class="w-12 rounded-xl bg-green-700 text-white shadow" aria-label="Kirim">➤</button>
+        </form>
+      </section>
+
+      <!-- NOTIFIKASI -->
+      <section data-view="notif" class="view space-y-2" hidden aria-label="Notifikasi">
+        <h2 class="font-bold text-lg">Notifikasi</h2>
+        <ul id="listNotif" class="space-y-2"></ul>
+      </section>
+    </main>
+
+    <nav class="fixed bottom-0 w-full max-w-md bg-white border-t grid grid-cols-5 text-xs z-[1000]" aria-label="Menu utama">
+      <button data-go="beranda" class="py-3 flex flex-col items-center gap-0.5"><span class="text-xl" aria-hidden="true">🏠</span>Beranda</button>
+      <button data-go="scan" class="py-3 flex flex-col items-center gap-0.5"><span class="text-xl" aria-hidden="true">📷</span>Scan</button>
+      <button data-go="jemput" class="py-3 flex flex-col items-center gap-0.5"><span class="text-xl" aria-hidden="true">🛺</span>Jemput</button>
+      <button data-go="iuran" class="py-3 flex flex-col items-center gap-0.5"><span class="text-xl" aria-hidden="true">🧾</span>Iuran</button>
+      <button data-go="tanya" class="py-3 flex flex-col items-center gap-0.5"><span class="text-xl" aria-hidden="true">💬</span>Tanya</button>
+    </nav>
+  </div>
+
+  <script type="module" src="/js/warga.js"></script>
+</body>
+</html>

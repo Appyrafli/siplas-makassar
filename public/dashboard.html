@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SIPLAS – Dashboard DLH Kota Makassar</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body class="bg-slate-100 text-slate-800">
+  <a href="#utama" class="skip-link">Lewati ke konten</a>
+  <header class="bg-sky-800 text-white">
+    <div class="max-w-7xl mx-auto px-5 py-3 flex items-center gap-3 flex-wrap">
+      <a href="/" class="text-2xl" aria-label="Beranda SIPLAS">📊</a>
+      <div class="flex-1"><p class="font-extrabold text-lg">Dashboard DLH Kota Makassar</p><p class="text-xs text-sky-100">Pengelolaan sampah plastik · real-time dari event stream</p></div>
+      <span id="live" class="chip bg-white/15"><span class="w-2 h-2 rounded-full bg-slate-300" aria-hidden="true"></span> menghubungkan…</span>
+      <div class="flex gap-1 text-sm" role="group" aria-label="Aksesibilitas">
+        <button data-a11y="smaller" class="px-2 py-1 rounded bg-white/20" aria-label="Perkecil teks">A−</button>
+        <button data-a11y="bigger" class="px-2 py-1 rounded bg-white/20" aria-label="Perbesar teks">A+</button>
+        <button data-a11y="contrast" data-a11y-state="contrast" class="px-2 py-1 rounded bg-white/20">Kontras</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="utama" class="max-w-7xl mx-auto px-5 py-6 space-y-6">
+    <section aria-label="Indikator utama" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3" id="kpi"></section>
+
+    <div class="grid lg:grid-cols-3 gap-6">
+      <section class="bg-white rounded-2xl shadow p-4" aria-labelledby="h-jenis">
+        <h2 id="h-jenis" class="font-bold">Plastik terkumpul per jenis (kg)</h2>
+        <div class="h-64 mt-2"><canvas id="cJenis" role="img" aria-label="Diagram plastik per jenis"></canvas></div>
+      </section>
+      <section class="bg-white rounded-2xl shadow p-4" aria-labelledby="h-kec">
+        <h2 id="h-kec" class="font-bold">Tonase per kecamatan (kg)</h2>
+        <div class="h-64 mt-2"><canvas id="cKec" role="img" aria-label="Diagram tonase per kecamatan"></canvas></div>
+      </section>
+      <section class="bg-white rounded-2xl shadow p-4" aria-labelledby="h-akt">
+        <h2 id="h-akt" class="font-bold">Aktivitas langsung</h2>
+        <ol id="aktivitas" class="mt-2 space-y-1.5 text-sm max-h-64 overflow-auto" aria-live="polite"></ol>
+      </section>
+    </div>
+
+    <div class="grid lg:grid-cols-2 gap-6">
+      <section class="bg-white rounded-2xl shadow p-4" aria-labelledby="h-stok">
+        <h2 id="h-stok" class="font-bold">Stok di bank sampah (siap dijual ke pengepul/industri daur ulang)</h2>
+        <div class="overflow-x-auto"><table class="w-full text-sm mt-2"><caption class="sr-only">Stok per bank sampah</caption><thead id="stokHead"></thead><tbody id="stok"></tbody></table></div>
+      </section>
+      <section class="bg-white rounded-2xl shadow p-4" aria-labelledby="h-iur">
+        <h2 id="h-iur" class="font-bold">Iuran sampah terkumpul per kecamatan</h2>
+        <table class="w-full text-sm mt-2"><caption class="sr-only">Iuran per kecamatan</caption><thead><tr class="text-left text-slate-500"><th scope="col">Kecamatan</th><th scope="col">Lunas</th><th scope="col" class="text-right">Terkumpul</th></tr></thead><tbody id="iuran"></tbody></table>
+      </section>
+    </div>
+
+    <section class="bg-white rounded-2xl shadow p-4" aria-labelledby="h-ev">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <h2 id="h-ev" class="font-bold">Event bus (Pub/Sub) – observabilitas</h2>
+        <div class="flex items-center gap-2 text-sm"><span id="evStat"></span><button id="replay" class="bg-slate-800 text-white rounded-lg px-3 py-1.5">Kirim ulang dead-letter</button></div>
+      </div>
+      <div class="grid md:grid-cols-2 gap-4 mt-2">
+        <div><h3 class="text-sm font-semibold text-slate-500">Log pengiriman</h3><ol id="evLog" class="font-mono text-xs space-y-0.5 max-h-56 overflow-auto mt-1"></ol></div>
+        <div><h3 class="text-sm font-semibold text-slate-500">Status layanan</h3><ul id="svc" class="grid grid-cols-2 gap-2 text-sm mt-1"></ul>
+          <p class="text-xs text-slate-500 mt-2">Coba matikan layanan <b>poin</b> (ketik <code>stop poin</code> di terminal), lakukan setoran, lalu <code>start poin</code>. Event di-retry dan poin tetap masuk.</p></div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { api, rp, num, waktu, esc, $, stream, bindA11yControls, JENIS_WARNA, toast } from '/js/common.js';
+    bindA11yControls();
+    Chart.defaults.font.family = 'Segoe UI, Roboto, sans-serif';
+    const cJenis = new Chart($('#cJenis'), { type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: [] }] }, options: { maintainAspectRatio: false, plugins: { legend: { position: 'right' } } } });
+    const cKec = new Chart($('#cKec'), { type: 'bar', data: { labels: [], datasets: [{ label: 'kg', data: [], backgroundColor: '#2e7d32', borderRadius: 6 }] }, options: { maintainAspectRatio: false, indexAxis: 'y', plugins: { legend: { display: false } } } });
+    const IKON = { setoran: '⚖️', jemput: '🛺', ai: '🤖', poin: '🎁', iuran: '🧾' };
+
+    function render(s, type) {
+      const kpi = [
+        ['Plastik terkumpul', `${num(s.totalKg, 2)} kg`, '♻️'],
+        ['Nilai ekonomi ke warga', rp(s.totalNilai), '💰'],
+        ['Setoran ditimbang', num(s.jumlahSetoran), '⚖️'],
+        ['Warga aktif', num(s.wargaAktif), '👥'],
+        ['Permintaan jemput', num(s.permintaanJemput), '🛺'],
+        ['Iuran terkumpul', rp(s.iuranTerkumpul), '🧾'],
+      ];
+      $('#kpi').innerHTML = kpi.map(([l, v, i]) => `<div class="bg-white rounded-2xl shadow p-4"><p class="text-xs text-slate-500">${i} ${l}</p><p class="text-xl font-extrabold mt-1 ${type && type !== 'init' ? 'pop' : ''}">${v}</p></div>`).join('');
+      const jenis = Object.entries(s.perJenis);
+      cJenis.data.labels = jenis.map(([k]) => k);
+      cJenis.data.datasets[0].data = jenis.map(([, v]) => v);
+      cJenis.data.datasets[0].backgroundColor = jenis.map(([k]) => JENIS_WARNA[k]);
+      cJenis.update();
+      const kec = Object.entries(s.perKecamatan).sort((a, b) => b[1].kg - a[1].kg);
+      cKec.data.labels = kec.map(([k]) => k);
+      cKec.data.datasets[0].data = kec.map(([, v]) => v.kg);
+      cKec.update();
+      $('#aktivitas').innerHTML = s.aktivitas.map((a) => `<li class="flex gap-2"><span aria-hidden="true">${IKON[a.type] || '•'}</span><span class="flex-1">${esc(a.text)}</span><span class="text-xs text-slate-400 whitespace-nowrap">${waktu(a.waktu)}</span></li>`).join('') || '<li class="text-slate-400">Menunggu aktivitas…</li>';
+      const jenisSemua = Object.keys(JENIS_WARNA);
+      $('#stokHead').innerHTML = `<tr class="text-left text-slate-500"><th scope="col">Bank sampah</th>${jenisSemua.map((j) => `<th scope="col" class="text-right">${j}</th>`).join('')}</tr>`;
+      $('#stok').innerHTML = Object.entries(s.stokBankSampah).map(([n, st]) => `<tr class="border-t"><td class="py-1.5">${esc(n)}</td>${jenisSemua.map((j) => `<td class="text-right">${st[j] ? num(st[j], 1) : '–'}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="8" class="text-slate-400 py-2">Belum ada stok.</td></tr>`;
+    }
+
+    async function iuran() {
+      const r = await api('iuran/transparansi');
+      $('#iuran').innerHTML = r.map((x) => `<tr class="border-t"><td class="py-1.5">${esc(x.kecamatan)}</td><td>${x.lunas}/${x.tagihan} (${Math.round((x.lunas / x.tagihan) * 100)}%)</td><td class="text-right">${rp(x.terkumpul)}</td></tr>`).join('');
+    }
+
+    stream('analitik/stream', ({ type, summary }) => {
+      $('#live').innerHTML = '<span class="w-2 h-2 rounded-full bg-green-400 animate-pulse" aria-hidden="true"></span> live';
+      render(summary, type);
+      if (type === 'dues.paid' || type === 'init') iuran();
+    });
+
+    async function sistem() {
+      try {
+        const [h, e] = await Promise.all([api('system/health'), api('system/events')]);
+        $('#svc').innerHTML = h.services.map((s) => `<li class="flex items-center gap-2 bg-slate-50 rounded-lg px-2 py-1.5"><span class="w-2.5 h-2.5 rounded-full ${s.status === 'ok' ? 'bg-green-500' : 'bg-red-500'}" aria-hidden="true"></span>${esc(s.service)}<span class="ml-auto text-xs">${s.status === 'ok' ? 'aktif' : 'mati'}</span></li>`).join('');
+        $('#evStat').textContent = `terkirim ${e.delivered ?? 0} · tertunda ${(e.pending || []).length} · dead-letter ${(e.deadLetters || []).length}`;
+        $('#evLog').innerHTML = (e.log || []).slice(0, 40).map((l) => `<li><span class="text-slate-400">${waktu(l.time)}</span> <b>${esc(l.type)}</b> → ${esc(l.subscriber === '-' ? 'publish' : l.subscriber)} <span class="${l.status === 'retry' ? 'text-amber-600' : l.status === 'dead-letter' ? 'text-red-600' : 'text-green-700'}">${esc(l.status)}${l.attempts > 1 ? ` (#${l.attempts})` : ''}</span></li>`).join('');
+      } catch {}
+    }
+    $('#replay').onclick = async () => { const r = await api('system/dead-letters/replay', { method: 'POST' }); toast(`${r.replayed} event dikirim ulang`, 'ok'); };
+    sistem();
+    setInterval(sistem, 2500);
+  </script>
+</body>
+</html>

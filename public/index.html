@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SIPLAS Makassar – Sistem Informasi Pengolahan Sampah Plastik</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body class="bg-slate-50 text-slate-800">
+  <a href="#utama" class="skip-link">Lewati ke konten utama</a>
+  <header class="bg-gradient-to-r from-green-800 to-emerald-600 text-white">
+    <div class="max-w-6xl mx-auto px-5 py-4 flex items-center justify-between gap-3 flex-wrap">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-white/15 grid place-items-center text-2xl" aria-hidden="true">♻️</div>
+        <div>
+          <p class="font-extrabold text-xl leading-tight">SIPLAS Makassar</p>
+          <p class="text-xs text-green-100">Mini-app layanan publik untuk ekosistem Lontara+</p>
+        </div>
+      </div>
+      <div class="flex gap-2 text-sm" role="group" aria-label="Pengaturan aksesibilitas">
+        <button data-a11y="smaller" class="px-3 py-1.5 rounded-lg bg-white/15" aria-label="Perkecil teks">A−</button>
+        <button data-a11y="bigger" class="px-3 py-1.5 rounded-lg bg-white/15" aria-label="Perbesar teks">A+</button>
+        <button data-a11y="contrast" data-a11y-state="contrast" class="px-3 py-1.5 rounded-lg bg-white/15">Kontras</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="utama" class="max-w-6xl mx-auto px-5 py-8">
+    <section class="grid md:grid-cols-2 gap-8 items-center">
+      <div>
+        <span class="chip bg-green-100 text-green-800">Makassar Hackathon 2026 · Track Public Services</span>
+        <h1 class="text-3xl md:text-4xl font-extrabold mt-3 leading-tight">Plastik terpilah, warga untung, kota lebih bersih.</h1>
+        <p class="mt-3 text-slate-600">Sistem informasi pengolahan sampah plastik berbasis <b>microservices</b> dengan <b>arsitektur event-driven</b>.
+          Ia menghubungkan warga, bank sampah, dan DLH Kota Makassar secara real-time: scan jenis plastik dengan AI Gemini, ajukan jemput, setoran ditimbang, poin langsung masuk, dan iuran sampah dibayar online.</p>
+      </div>
+      <div class="bg-white rounded-2xl shadow p-5">
+        <h2 class="font-bold mb-3">Status layanan (live)</h2>
+        <p id="bus" class="text-xs text-slate-500 mb-3">Memeriksa…</p>
+        <ul id="health" class="grid grid-cols-2 gap-2 text-sm" aria-live="polite"></ul>
+      </div>
+    </section>
+
+    <section class="mt-10" aria-labelledby="pilih">
+      <h2 id="pilih" class="text-xl font-bold mb-4">Pilih aplikasi demo</h2>
+      <div class="grid md:grid-cols-3 gap-4">
+        <a href="/warga" class="block bg-white rounded-2xl shadow hover:shadow-lg transition p-5 border-t-4 border-green-600">
+          <div class="text-3xl" aria-hidden="true">📱</div>
+          <h3 class="font-bold text-lg mt-2">Aplikasi Warga</h3>
+          <p class="text-sm text-slate-600 mt-1">Scan plastik (Gemini), ajukan jemput, peta bank sampah, dompet poin, bayar iuran, dan asisten edukasi. Ramah lansia dan disabilitas.</p>
+        </a>
+        <a href="/operator" class="block bg-white rounded-2xl shadow hover:shadow-lg transition p-5 border-t-4 border-amber-500">
+          <div class="text-3xl" aria-hidden="true">⚖️</div>
+          <h3 class="font-bold text-lg mt-2">Operator Bank Sampah</h3>
+          <p class="text-sm text-slate-600 mt-1">Terima permintaan jemput, timbang setoran per jenis plastik, dan poin warga otomatis terkredit.</p>
+        </a>
+        <a href="/dashboard" class="block bg-white rounded-2xl shadow hover:shadow-lg transition p-5 border-t-4 border-sky-600">
+          <div class="text-3xl" aria-hidden="true">📊</div>
+          <h3 class="font-bold text-lg mt-2">Dashboard DLH</h3>
+          <p class="text-sm text-slate-600 mt-1">KPI real-time: tonase per jenis dan kecamatan, stok bank sampah, iuran terkumpul, dan log event sistem.</p>
+        </a>
+      </div>
+    </section>
+
+    <section class="mt-10 bg-white rounded-2xl shadow p-5" aria-labelledby="arsi">
+      <h2 id="arsi" class="text-xl font-bold mb-3">Arsitektur event-driven</h2>
+      <div class="grid md:grid-cols-2 gap-6 text-sm">
+        <pre class="bg-slate-900 text-green-200 rounded-xl p-4 overflow-x-auto text-xs leading-relaxed" aria-label="Diagram arsitektur">
+ Warga / Operator / DLH (Web, Lontara+)
+                │ HTTPS
+          ┌─────▼──────┐
+          │ API Gateway│
+          └─────┬──────┘
+  ┌───────┬─────┼──────┬────────┐
+Setoran  Poin  Iuran   AI      Analitik  Notifikasi
+  │       ▲ │    │   (Gemini)     ▲          ▲
+  └──publish──►  Google Cloud Pub/Sub ──push─┘
+ waste.deposited · points.credited · dues.paid …</pre>
+        <div>
+          <p class="text-slate-600">Setiap layanan punya data sendiri dan berkomunikasi lewat <b>event</b>. Jika satu layanan mati, event tetap tersimpan dan dikirim ulang otomatis (retry + dead-letter queue).</p>
+          <h3 class="font-semibold mt-4 mb-2">Log event terbaru</h3>
+          <ol id="events" class="space-y-1 text-xs font-mono max-h-48 overflow-auto"></ol>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="text-center text-xs text-slate-500 pb-8">Data bank sampah, warga, dan harga adalah <b>ilustratif</b> untuk demo · Google Cloud Run · Pub/Sub · Gemini API</footer>
+
+  <script type="module">
+    import { api, bindA11yControls, esc, waktu } from '/js/common.js';
+    bindA11yControls();
+    async function refresh() {
+      try {
+        const h = await api('system/health');
+        document.getElementById('bus').textContent = `Event bus: ${h.eventBus}`;
+        document.getElementById('health').innerHTML = h.services.map((s) => `
+          <li class="flex items-center gap-2 bg-slate-50 rounded-lg px-3 py-2">
+            <span class="w-2.5 h-2.5 rounded-full ${s.status === 'ok' ? 'bg-green-500' : 'bg-red-500'}" aria-hidden="true"></span>
+            <span class="font-medium">${esc(s.service)}</span><span class="ml-auto text-xs ${s.status === 'ok' ? 'text-green-700' : 'text-red-600'}">${s.status === 'ok' ? 'aktif' : 'mati'}</span>
+          </li>`).join('');
+      } catch {}
+      try {
+        const e = await api('system/events');
+        document.getElementById('events').innerHTML = (e.log || []).slice(0, 12).map((l) =>
+          `<li><span class="text-slate-400">${waktu(l.time)}</span> <b class="text-green-700">${esc(l.type)}</b> → ${esc(l.subscriber === '-' ? 'dipublikasikan' : l.subscriber)} <span class="${l.status === 'retry' ? 'text-amber-600' : l.status === 'dead-letter' ? 'text-red-600' : 'text-green-600'}">${esc(l.status)}</span></li>`).join('') || '<li class="text-slate-400">Belum ada event. Coba aplikasi Warga.</li>';
+      } catch {}
+    }
+    refresh();
+    setInterval(refresh, 3000);
+  </script>
+</body>
+</html>
