@@ -15,6 +15,7 @@ function go(view) {
   });
   $('#konten').focus({ preventScroll: true });
   window.scrollTo(0, 0);
+  if (view === 'scan' && !fotoData) bukaKamera(); else if (view !== 'scan') tutupKamera();
   if (view === 'jemput') initMap();
   if (view === 'iuran') loadIuran();
   if (view === 'notif') loadNotif(true);
@@ -58,16 +59,84 @@ document.querySelectorAll('[data-tukar]').forEach((b) => b.addEventListener('cli
   } catch (e) { toast(e.message, 'error'); }
 }));
 
-// ---------- Scan AI ----------
+// ---------- Scan AI (kamera langsung + galeri) ----------
 let fotoData = null;
-$('#foto').addEventListener('change', async (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  fotoData = await kompres(file);
-  $('#preview').src = fotoData;
+const cam = { stream: null, facing: 'environment' };
+
+function tampilFoto(dataUrl) {
+  fotoData = dataUrl;
+  $('#preview').src = dataUrl;
   $('#preview').classList.remove('hidden');
   $('#fotoHint').classList.add('hidden');
   $('#btnScan').disabled = false;
+  $('#btnUlang').classList.remove('hidden');
+}
+
+async function bukaKamera() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    toast('Kamera langsung butuh HTTPS/localhost. Membuka kamera bawaan…');
+    $('#foto').setAttribute('capture', 'environment');
+    $('#foto').click();
+    $('#foto').removeAttribute('capture');
+    return;
+  }
+  tutupKamera();
+  try {
+    cam.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: cam.facing }, width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: false });
+  } catch (e) {
+    toast(e.name === 'NotAllowedError' ? 'Izin kamera ditolak. Aktifkan izin kamera di browser.' : 'Kamera tidak tersedia, gunakan Galeri.', 'error');
+    return;
+  }
+  const v = $('#video');
+  v.srcObject = cam.stream;
+  v.style.transform = cam.facing === 'user' ? 'scaleX(-1)' : '';
+  v.classList.remove('hidden');
+  $('#bingkai').classList.remove('hidden');
+  $('#preview').classList.add('hidden');
+  $('#fotoHint').classList.add('hidden');
+  $('#btnUlang').classList.add('hidden');
+  $('#btnScan').disabled = true;
+  $('#hasilScan').classList.add('hidden');
+  const multi = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput').length > 1;
+  $('#btnFlip').classList.toggle('hidden', !multi);
+  $('#btnKamera').textContent = '⚪';
+  $('#btnKamera').setAttribute('aria-label', 'Jepret foto');
+  speak('Kamera aktif. Arahkan ke sampah plastik lalu tekan tombol jepret.');
+}
+
+function tutupKamera() {
+  cam.stream?.getTracks().forEach((t) => t.stop());
+  cam.stream = null;
+  $('#video').classList.add('hidden');
+  $('#bingkai').classList.add('hidden');
+  $('#btnFlip').classList.add('hidden');
+  $('#btnKamera').textContent = '📷';
+  $('#btnKamera').setAttribute('aria-label', 'Buka kamera');
+}
+
+function jepret() {
+  const v = $('#video');
+  const s = Math.min(1, 1024 / Math.max(v.videoWidth, v.videoHeight));
+  const c = document.createElement('canvas');
+  c.width = v.videoWidth * s; c.height = v.videoHeight * s;
+  const ctx = c.getContext('2d');
+  if (cam.facing === 'user') { ctx.translate(c.width, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(v, 0, 0, c.width, c.height);
+  tutupKamera();
+  tampilFoto(c.toDataURL('image/jpeg', 0.8));
+  navigator.vibrate?.(50);
+}
+
+$('#btnKamera').addEventListener('click', () => (cam.stream ? jepret() : bukaKamera()));
+$('#btnFlip').addEventListener('click', () => { cam.facing = cam.facing === 'user' ? 'environment' : 'user'; bukaKamera(); });
+$('#btnUlang').addEventListener('click', bukaKamera);
+
+$('#foto').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  tutupKamera();
+  tampilFoto(await kompres(file));
+  e.target.value = '';
 });
 
 // Perkecil foto sebelum dikirim (hemat kuota warga)
