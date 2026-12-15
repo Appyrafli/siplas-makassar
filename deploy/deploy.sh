@@ -15,14 +15,21 @@ gcloud artifacts repositories describe "$REPO" --location "$REGION" >/dev/null 2
 
 gcloud builds submit --tag "$IMAGE" .
 
-COMMON="--image $IMAGE --region $REGION --allow-unauthenticated --max-instances 3 --memory 512Mi"
+# Izin: akun layanan Cloud Run boleh publish event; agen Pub/Sub boleh memindahkan pesan gagal ke DLQ
+PNUM=$(gcloud projects describe "$PROJECT_ID" --format 'value(projectNumber)')
+RUN_SA="$PNUM-compute@developer.gserviceaccount.com"
+PUBSUB_SA="service-$PNUM@gcp-sa-pubsub.iam.gserviceaccount.com"
+gcloud projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$RUN_SA" --role roles/pubsub.publisher --condition None >/dev/null
+
+COMMON="--image $IMAGE --region $REGION --allow-unauthenticated --memory 512Mi"
 BASE_ENV="EVENT_BUS=pubsub,GOOGLE_CLOUD_PROJECT=$PROJECT_ID"
 
-# Catatan MVP: data JSON di /tmp hanya bertahan per instance; set --min-instances 1 agar stabil saat demo.
+# Catatan MVP: data JSON di /tmp hanya ada di instance itu sendiri, jadi layanan ber-state
+# dikunci tepat 1 instance (min=max=1) agar saldo/data konsisten selama demo.
 for svc in setoran poin iuran ai analitik notifikasi; do
   EXTRA=""
   [ "$svc" = "ai" ] && EXTRA=",GEMINI_API_KEY=${GEMINI_API_KEY:-}"
-  gcloud run deploy "siplas-$svc" $COMMON --min-instances 1 --set-env-vars "SERVICE=$svc,$BASE_ENV$EXTRA"
+  gcloud run deploy "siplas-$svc" $COMMON --min-instances 1 --max-instances 1 --set-env-vars "SERVICE=$svc,$BASE_ENV$EXTRA"
 done
 
 url() { gcloud run services describe "siplas-$1" --region "$REGION" --format 'value(status.url)'; }
@@ -33,10 +40,11 @@ GW_ENV="SERVICE=gateway,$BASE_ENV"
 for svc in setoran poin iuran ai analitik notifikasi; do
   GW_ENV="$GW_ENV,$(echo "$svc" | tr a-z A-Z)_URL=$(url "$svc")"
 done
-gcloud run deploy siplas-gateway $COMMON --set-env-vars "$GW_ENV"
+gcloud run deploy siplas-gateway $COMMON --max-instances 3 --set-env-vars "$GW_ENV"
 
 # Topic & push subscription (sesuai lib/config.js SUBSCRIPTIONS) + dead-letter topic
 gcloud pubsub topics describe siplas-dlq >/dev/null 2>&1 || gcloud pubsub topics create siplas-dlq
+gcloud pubsub topics add-iam-policy-binding siplas-dlq --member "serviceAccount:$PUBSUB_SA" --role roles/pubsub.publisher >/dev/null
 declare -A SUBS=(
   [pickup-requested]="notifikasi analitik"
   [waste-classified]="analitik"
@@ -52,6 +60,7 @@ for topic in "${!SUBS[@]}"; do
     gcloud pubsub subscriptions describe "$sub" >/dev/null 2>&1 || gcloud pubsub subscriptions create "$sub" \
       --topic "$topic" --push-endpoint "$(url "$svc")/events" \
       --dead-letter-topic siplas-dlq --max-delivery-attempts 10 --min-retry-delay 2s --max-retry-delay 30s
+    gcloud pubsub subscriptions add-iam-policy-binding "$sub" --member "serviceAccount:$PUBSUB_SA" --role roles/pubsub.subscriber >/dev/null
   done
 done
 
