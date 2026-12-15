@@ -69,16 +69,35 @@ npm test
 
 ## Deploy ke Google Cloud
 
-Jalankan di Cloud Shell:
+### 1. Siapkan proyek Google Cloud (sekali saja)
+1. Buka <https://console.cloud.google.com> dan login dengan akun Google.
+2. Akun baru: klik **Start free / Mulai gratis**, isi data dan kartu (verifikasi saja; dapat kredit gratis US$300 selama 90 hari, tidak ditagih otomatis).
+3. Klik pemilih proyek di atas → **New Project** → nama mis. `siplas-makassar` → **Create**. Catat **Project ID**-nya.
+4. Pastikan proyek terhubung ke billing: menu ☰ → **Billing** → *Link a billing account*.
+
+### 2. (Opsional) API key Gemini
+Buat di <https://aistudio.google.com/apikey>. Tanpa kunci, fitur Scan AI tetap jalan dalam mode simulasi.
+
+### 3. Deploy dari Cloud Shell
+Klik ikon **Cloud Shell** (`>_`) di kanan atas konsol, lalu jalankan:
 
 ```bash
-PROJECT_ID=proyek-anda GEMINI_API_KEY=xxx bash deploy/deploy.sh
+git clone https://github.com/Appyrafli/siplas-makassar.git
+cd siplas-makassar
+PROJECT_ID=isi-project-id GEMINI_API_KEY=isi-kunci-atau-kosongkan bash deploy/deploy.sh
 ```
+
+Proses ±10–15 menit (jawab `Y` jika ditanya). Di akhir muncul `Selesai. Buka: https://siplas-gateway-xxxx.a.run.app` — itu link demo HTTPS untuk juri; kamera Scan bisa dipakai langsung dari HP.
 
 Skrip ini:
 - membangun satu image (layanan dipilih lewat env `SERVICE`);
-- men-deploy 7 layanan ke **Cloud Run**;
-- membuat topic dan *push subscription* **Pub/Sub** beserta dead-letter topic.
+- men-deploy 7 layanan ke **Cloud Run** (layanan ber-state dikunci 1 instance);
+- membuat topic dan *push subscription* **Pub/Sub** beserta dead-letter topic dan izin IAM-nya.
+
+Update setelah ada perubahan kode: `git pull && PROJECT_ID=... bash deploy/deploy.sh`.
+
+> Biaya: layanan memakai `--min-instances 1` agar demo tidak lambat, sehingga memakan kredit selama aktif. Setelah penjurian, hapus dengan
+> `for s in gateway setoran poin iuran ai analitik notifikasi; do gcloud run services delete siplas-$s --region asia-southeast2 -q; done`.
 
 > Catatan MVP: layanan di-deploy `--allow-unauthenticated` dan penyimpanan JSON berada di `/tmp`. Untuk produksi:
 > - autentikasi OIDC pada push subscription, SSO Lontara+/Firebase Auth di gateway;
