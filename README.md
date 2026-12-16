@@ -120,6 +120,19 @@ tests/        tes integrasi alur event-driven (node:test)
 deploy/       skrip Cloud Run + Pub/Sub
 ```
 
+## Skenario uji coba untuk juri (±5 menit)
+Buka tiga tab: **Warga** (`/warga`, sebaiknya di HP), **Operator** (`/operator`), dan **Dashboard DLH** (`/dashboard`).
+
+1. **Scan AI** — Warga → menu *Scan* → izinkan kamera → jepret botol/gelas plastik → *Kenali dengan AI*. Gemini menampilkan jenis plastik (PET/HDPE/PP…), harga per kg, dan cara memilah.
+2. **Ajukan jemput** — Warga → *Jemput* → pilih lokasi di peta & bank sampah → *Kirim permintaan*. Event `pickup.requested` terbit; permintaan langsung muncul di antrean tab Operator.
+3. **Timbang** — Operator → pilih bank sampah yang sama → *Terima & jemput* → *Timbang* → isi berat per jenis → *Simpan timbangan & kredit poin*. Event `waste.deposited` → layanan Poin mengkredit saldo → warga menerima notifikasi real-time (🔔).
+4. **Tukar poin** — Warga → Beranda → *Pulsa / Sembako / Tunai* → pilih nominal → struk & kode voucher muncul; saldo berkurang dan tercatat di riwayat.
+5. **Bayar iuran** — Warga → *Iuran* → *Pakai poin* atau *Bayar QRIS* (simulasi).
+6. **Dashboard DLH** — tonase per jenis & kecamatan, iuran terkumpul, dan log event diperbarui otomatis (SSE) tanpa refresh.
+7. **Ketahanan event-driven** — Beranda (`/`) menampilkan *Status layanan (live)* dan log event; consumer idempoten sehingga event ganda tidak mengkredit poin dua kali.
+
+Aksesibilitas: tombol **A−/A+**, **Kontras**, dan **Bacakan** (text-to-speech) di header aplikasi warga.
+
 ## Deklarasi (sesuai Panduan Makassar Hackathon 2026)
 - **Pustaka pihak ketiga** (open-source, via CDN/npm):
   - Express;
@@ -133,4 +146,7 @@ deploy/       skrip Cloud Run + Pub/Sub
 - **Pembayaran QRIS** masih **simulasi**. Produksi memakai payment gateway resmi Pemkot.
 
 ## Tim
-[Nama 1] (Hacker) · [Nama 2] (Hipster) · [Nama 3] (Hustler)
+**Kuda Hitam Kesiangan**
+- Muh. Fachri Akbar (Hacker)
+- Muh. Rafli (Hipster)
+- Muh. Reski Ramadani (Hustler)
