@@ -107,7 +107,7 @@ Update setelah ada perubahan kode: `git pull && PROJECT_ID=... bash deploy/deplo
 ## Teknologi Google
 - **Cloud Run**: hosting tiap microservice.
 - **Cloud Pub/Sub**: event bus.
-- **Gemini API** (`gemini-2.5-flash`): klasifikasi foto plastik dan asisten edukasi.
+- **Gemini API** (`gemini-3.5-flash-lite`): klasifikasi foto plastik dan asisten edukasi.
 - **Google Antigravity**: lingkungan pengembangan (sesuai Panduan).
 - **Roadmap**: Firebase Auth/FCM, Firestore, BigQuery + Looker Studio.
 

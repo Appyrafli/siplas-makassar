@@ -21,7 +21,7 @@ async function gemini(parts, json = false) {
   });
   const body = await res.json();
   if (!res.ok) throw httpError(502, `Gemini: ${body.error?.message || res.status}`);
-  return body.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '';
+  return body.candidates?.[0]?.content?.parts?.filter((p) => !p.thought).map((p) => p.text || '').join('') || '';
 }
 
 const PROMPT_KLASIFIKASI = `Kamu adalah asisten bank sampah di Kota Makassar. Analisis foto sampah ini.
@@ -52,9 +52,17 @@ app.post('/classify', asyncRoute(async (req, res) => {
 
   let hasil;
   if (GEMINI_API_KEY) {
-    const text = await gemini([{ inline_data: { mime_type: mimeType, data } }, { text: PROMPT_KLASIFIKASI }], true);
-    try { hasil = JSON.parse(text.replace(/```json|```/g, '').trim()); } catch { throw httpError(502, 'Respons Gemini tidak dapat dibaca'); }
-    hasil.simulasi = false;
+    try {
+      const text = await gemini([{ inline_data: { mime_type: mimeType, data } }, { text: PROMPT_KLASIFIKASI }], true);
+      hasil = JSON.parse(text.replace(/```json|```/g, '').trim());
+      if (Array.isArray(hasil)) hasil = hasil[0];
+      if (!hasil || typeof hasil !== 'object') throw new Error('format tidak dikenali');
+      hasil.simulasi = false;
+    } catch (e) {
+      // Fallback agar layanan tetap jalan saat Gemini sibuk (503) atau respons tak terbaca.
+      console.warn('[ai] Gemini gagal, pakai simulasi:', e.message);
+      hasil = simulasi(data);
+    }
   } else {
     hasil = simulasi(data);
   }
@@ -82,8 +90,12 @@ app.post('/chat', asyncRoute(async (req, res) => {
   const pertanyaan = String(req.body.pertanyaan || '').slice(0, 500);
   if (!pertanyaan.trim()) throw httpError(400, 'Pertanyaan kosong');
   if (GEMINI_API_KEY) {
-    const jawaban = await gemini([{ text: `Kamu "Daeng Pilah", asisten edukasi pemilahan sampah plastik untuk warga Makassar di aplikasi SIPLAS (mini-app Lontara+). Jawab singkat (maks 4 kalimat), ramah, bahasa Indonesia sederhana, mudah dibacakan pembaca layar. Jangan gunakan markdown.\nPertanyaan: ${pertanyaan}` }]);
-    return res.json({ jawaban: jawaban.trim(), simulasi: false });
+    try {
+      const jawaban = await gemini([{ text: `Kamu "Daeng Pilah", asisten edukasi pemilahan sampah plastik untuk warga Makassar di aplikasi SIPLAS (mini-app Lontara+). Jawab singkat (maks 4 kalimat), ramah, bahasa Indonesia sederhana, mudah dibacakan pembaca layar. Jangan gunakan markdown.\nPertanyaan: ${pertanyaan}` }]);
+      if (jawaban.trim()) return res.json({ jawaban: jawaban.trim(), simulasi: false });
+    } catch (e) {
+      console.warn('[ai] Gemini gagal, pakai FAQ:', e.message);
+    }
   }
   const hit = FAQ.find(([re]) => re.test(pertanyaan));
   res.json({ jawaban: hit ? hit[1] : 'Pisahkan plastik menurut jenisnya (lihat kode segitiga di kemasan), bersihkan dan keringkan, lalu setor ke bank sampah terdekat atau ajukan penjemputan.', simulasi: true });
